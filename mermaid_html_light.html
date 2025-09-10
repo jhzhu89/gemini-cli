@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini Stream Processing Flow</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.6.1/mermaid.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #ffffff;
+            color: #333;
+        }
+        .container {
+            max-width: 100%;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 30px;
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 30px;
+        }
+        .mermaid {
+            background-color: #ffffff !important;
+            border: 1px solid #e1e8ed;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .description {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            border-radius: 6px;
+            border-left: 4px solid #007bff;
+        }
+        .phase {
+            margin: 10px 0;
+            padding: 8px 12px;
+            background-color: #e9ecef;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Gemini Stream Processing Flow</h1>
+        
+        <div class="mermaid">
+sequenceDiagram
+    participant User as User
+    participant CLI as CLI Interface
+    participant Hook as useGeminiStream
+    participant Client as GeminiClient
+    participant Turn as Turn
+    participant Chat as GeminiChat
+    participant Generator as ContentGenerator
+    participant Tools as CoreToolScheduler
+    participant ReadTool as ReadFileTool
+
+    Note over User, ReadTool: 1. User Input Phase
+    User->>CLI: Input: "Read package.json and analyze dependencies"
+    CLI->>Hook: onSubmit(query)
+    Hook->>Hook: prepareQueryForGemini()
+    Note right of Hook: • Check for slash commands<br/>• Log user input<br/>• Add to history<br/>• Handle @ commands
+
+    Note over User, ReadTool: 2. Request Routing & Processing
+    Hook->>Client: sendMessageStream(query, signal, prompt_id)
+    Client->>Client: Check session limits & loop detection
+    Client->>Client: Compress chat history (if needed)
+    Client->>Client: Add IDE context (if enabled)
+    Client->>Turn: new Turn(chat, prompt_id)
+    Client->>Turn: turn.run(request, signal)
+
+    Note over User, ReadTool: 3. Turn Execution & AI Call
+    Turn->>Chat: sendMessageStream(params, prompt_id)
+    Chat->>Chat: Build request content (history + new input)
+    Chat->>Chat: Record user message
+    Chat->>Generator: generateContentStream(request)
+    Note right of Generator: ContentGenerator Interface<br/>(GeminiAPI/CodeAssist/OpenAI)
+
+    Note over User, ReadTool: 4. Streaming Response Processing
+    Generator-->>Chat: Streaming response chunks
+    Chat->>Chat: processStreamResponse()
+    Chat->>Chat: Extract parts, handle thoughts
+    Chat-->>Turn: Processed chunks
+    Turn->>Turn: Parse response content
+    Turn-->>Client: yield Content events
+    Client-->>Hook: Content events
+    Hook->>CLI: Update UI with streaming text
+
+    Note over User, ReadTool: 5. Tool Call Detection
+    Turn->>Turn: Detect functionCall in response
+    Turn->>Turn: Parse tool call request
+    Turn-->>Client: yield ToolCallRequest event
+    Client-->>Hook: ToolCallRequest event
+    Hook->>Hook: handleToolCallRequest()
+
+    Note over User, ReadTool: 6. Tool Execution
+    Hook->>Tools: scheduleToolCalls()
+    Tools->>Tools: Build tool invocation
+    Tools->>ReadTool: execute({absolute_path: "package.json"})
+    ReadTool->>ReadTool: Validate file path
+    ReadTool->>ReadTool: Read file content
+    ReadTool->>ReadTool: Process content (text/binary/image)
+    ReadTool-->>Tools: Return ToolResult
+    Tools-->>Hook: Tool execution result
+    Hook-->>Client: yield ToolCallResponse event
+
+    Note over User, ReadTool: 7. Tool Response Processing
+    Client->>Turn: Process tool response
+    Turn->>Turn: Create functionResponse part
+    Turn->>Chat: Add functionResponse to history
+    Turn->>Chat: Continue AI call with tool results
+    Chat->>Generator: generateContentStream(with tool results)
+
+    Note over User, ReadTool: 8. Final AI Response
+    Generator-->>Chat: AI analyzes tool results
+    Chat->>Chat: Process final response
+    Chat->>Chat: Record model message
+    Chat-->>Turn: Final response content
+    Turn-->>Client: yield Content/Finished events
+    Client->>Client: Check for next speaker
+    Client-->>Hook: Content & Finished events
+    Hook->>Hook: Process final content
+    Hook->>CLI: Update UI with final response
+    CLI->>User: Display analysis results
+
+    Note over User, ReadTool: 9. History Management
+    Chat->>Chat: recordHistory()
+    Chat->>Chat: Consolidate user/model turns
+    Chat->>Chat: Filter out thoughts
+    Chat->>Chat: Update conversation history
+        </div>
+
+        <div class="description">
+            <h3>Flow Description</h3>
+            <div class="phase"><strong>Phase 1-2:</strong> User input processing and request routing</div>
+            <div class="phase"><strong>Phase 3-4:</strong> AI call execution and streaming response handling</div>
+            <div class="phase"><strong>Phase 5-6:</strong> Tool call detection and execution (file reading)</div>
+            <div class="phase"><strong>Phase 7-8:</strong> Tool response processing and final AI analysis</div>
+            <div class="phase"><strong>Phase 9:</strong> History management and conversation state update</div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Mermaid with default theme (classic colors)
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'default'
+        });
+    </script>
+</body>
+</html>

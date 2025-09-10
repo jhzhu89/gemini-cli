@@ -14,7 +14,7 @@ import type {
 } from '@google/genai';
 import { GoogleGenAI } from '@google/genai';
 import { createCodeAssistContentGenerator } from '../code_assist/codeAssist.js';
-import { DEFAULT_GEMINI_MODEL } from '../config/models.js';
+import { DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL } from '../config/models.js';
 import type { Config } from '../config/config.js';
 
 import type { UserTierId } from '../code_assist/types.js';
@@ -47,6 +47,7 @@ export enum AuthType {
   USE_GEMINI = 'gemini-api-key',
   USE_VERTEX_AI = 'vertex-ai',
   CLOUD_SHELL = 'cloud-shell',
+  USE_OPENAI = 'openai-api-key',
 }
 
 export type ContentGeneratorConfig = {
@@ -55,6 +56,9 @@ export type ContentGeneratorConfig = {
   vertexai?: boolean;
   authType?: AuthType;
   proxy?: string;
+  azureEndpoint?: string;
+  azureApiVersion?: string;
+  azureDeployment?: string;
 };
 
 export function createContentGeneratorConfig(
@@ -65,14 +69,29 @@ export function createContentGeneratorConfig(
   const googleApiKey = process.env['GOOGLE_API_KEY'] || undefined;
   const googleCloudProject = process.env['GOOGLE_CLOUD_PROJECT'] || undefined;
   const googleCloudLocation = process.env['GOOGLE_CLOUD_LOCATION'] || undefined;
+  const openaiApiKey = process.env['OPENAI_API_KEY'] || undefined;
+  const azureEndpoint = process.env['AZURE_OPENAI_ENDPOINT'] || undefined;
+  const azureApiVersion = process.env['AZURE_OPENAI_API_VERSION'] || undefined;
+  const azureDeployment = process.env['AZURE_OPENAI_DEPLOYMENT'] || undefined;
 
-  // Use runtime model from config if available; otherwise, fall back to parameter or default
-  const effectiveModel = config.getModel() || DEFAULT_GEMINI_MODEL;
+  // Use runtime model from config if available; otherwise, fall back to appropriate default based on auth type
+  let effectiveModel = config.getModel();
+  
+  // If the model is still the default Gemini model but we're using OpenAI auth, switch to OpenAI default
+  if (effectiveModel === DEFAULT_GEMINI_MODEL && authType === AuthType.USE_OPENAI) {
+    effectiveModel = DEFAULT_OPENAI_MODEL;
+  }
+  else if (!effectiveModel) {
+    effectiveModel = authType === AuthType.USE_OPENAI ? DEFAULT_OPENAI_MODEL : DEFAULT_GEMINI_MODEL;
+  }
 
   const contentGeneratorConfig: ContentGeneratorConfig = {
     model: effectiveModel,
     authType,
     proxy: config?.getProxy(),
+    azureEndpoint,
+    azureApiVersion,
+    azureDeployment,
   };
 
   // If we are using Google auth or we are in Cloud Shell, there is nothing else to validate for now
@@ -97,6 +116,11 @@ export function createContentGeneratorConfig(
     contentGeneratorConfig.apiKey = googleApiKey;
     contentGeneratorConfig.vertexai = true;
 
+    return contentGeneratorConfig;
+  }
+
+  if (authType === AuthType.USE_OPENAI && openaiApiKey) {
+    contentGeneratorConfig.apiKey = openaiApiKey;
     return contentGeneratorConfig;
   }
 
@@ -152,6 +176,19 @@ export async function createContentGenerator(
     });
     return new LoggingContentGenerator(googleGenAI.models, gcConfig);
   }
+
+  if (config.authType === AuthType.USE_OPENAI) {
+    const { OpenAIContentGenerator } = await import('./openaiContentGenerator.js');
+    const openaiGenerator = new OpenAIContentGenerator({
+      apiKey: config.apiKey!,
+      azureEndpoint: config.azureEndpoint,
+      azureApiVersion: config.azureApiVersion,
+      azureDeployment: config.azureDeployment,
+      model: config.model,
+    });
+    return new LoggingContentGenerator(openaiGenerator, gcConfig);
+  }
+
   throw new Error(
     `Error creating contentGenerator: Unsupported authType: ${config.authType}`,
   );

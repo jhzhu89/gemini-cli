@@ -54,6 +54,10 @@ export function AuthDialog({
       value: AuthType.USE_GEMINI,
     },
     { label: 'Vertex AI', value: AuthType.USE_VERTEX_AI },
+    {
+      label: 'Use OpenAI API Key',
+      value: AuthType.USE_OPENAI,
+    },
   ];
 
   if (settings.merged.security?.auth?.enforcedType) {
@@ -78,6 +82,10 @@ export function AuthDialog({
 
     if (defaultAuthType) {
       return item.value === defaultAuthType;
+    }
+
+    if (process.env['OPENAI_API_KEY']) {
+      return item.value === AuthType.USE_OPENAI;
     }
 
     if (process.env['GEMINI_API_KEY']) {
